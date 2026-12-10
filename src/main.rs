@@ -52,6 +52,10 @@ fn config_dir() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".into())).join(".config/aurore")
 }
 
+fn marker_path() -> PathBuf {
+    config_dir().join(".setup-done")
+}
+
 fn is_live() -> bool {
     if std::path::Path::new("/run/archiso").exists() {
         return true;
@@ -62,6 +66,9 @@ fn is_live() -> bool {
 }
 
 fn already_done() -> bool {
+    if marker_path().exists() {
+        return true;
+    }
     fs::read_to_string(config_dir().join("setup.toml"))
         .ok()
         .and_then(|s| toml::from_str::<SetupFile>(&s).ok())
@@ -321,6 +328,7 @@ impl App {
             config_dir().join("setup.toml"),
             toml::to_string(&setup).unwrap_or_default(),
         )?;
+        fs::write(marker_path(), "")?;
 
         if let Some((lat, lon)) = coords {
             let path = config_dir().join("aurore.toml");
@@ -402,126 +410,4 @@ impl App {
             .into(),
             _ => column![
                 text_input("緯度", &self.lat).on_input(Msg::Lat).padding(14),
-                text_input("経度", &self.lon).on_input(Msg::Lon).padding(14),
-            ]
-            .spacing(12)
-            .into(),
-        }
-    }
-
-    fn view(&self) -> Element<'_, Msg> {
-        let p = self.palette;
-
-        let dots = row((0..=LAST_STEP).map(|i| {
-            let color = if i <= self.step { p.primary } else { p.outline };
-            container(horizontal_space())
-                .width(Length::Fixed(if i == self.step { 24.0 } else { 8.0 }))
-                .height(Length::Fixed(8.0))
-                .style(move |_: &Theme| container::Style {
-                    background: Some(Background::Color(color)),
-                    border: Border {
-                        radius: 4.0.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                })
-                .into()
-        }))
-        .spacing(6)
-        .align_y(Alignment::Center);
-
-        let loader = canvas::Canvas::new(Loader {
-            phase: self.phase,
-            spin: self.spin,
-            pulse: self.pulse,
-            color: p.primary,
-        })
-        .width(Length::Fixed(110.0))
-        .height(Length::Fixed(110.0));
-
-        let mark = button(loader)
-            .on_press(Msg::PokeLoader)
-            .padding(0)
-            .style(text_style(p.primary));
-
-        let (title, desc, body): (String, String, Element<'_, Msg>) = if self.done {
-            (
-                "設定が完了しました".into(),
-                "いつでも設定から変更できます。".into(),
-                horizontal_space().into(),
-            )
-        } else {
-            (
-                TITLES[self.step].into(),
-                DESCRIPTIONS[self.step].into(),
-                self.step_body(),
-            )
-        };
-
-        let footer: Element<'_, Msg> = if self.done {
-            horizontal_space().into()
-        } else {
-            let last = self.step == LAST_STEP;
-            row![
-                button(text("戻る").size(15))
-                    .on_press_maybe((self.step > 0).then_some(Msg::Back))
-                    .padding([12.0, 20.0])
-                    .style(text_style(p.primary)),
-                horizontal_space(),
-                button(text("スキップ").size(15))
-                    .on_press(Msg::Skip)
-                    .padding([12.0, 20.0])
-                    .style(text_style(p.on_surface_variant)),
-                button(text(if last { "完了" } else { "次へ" }).size(15))
-                    .on_press(Msg::Next)
-                    .padding([12.0, 28.0])
-                    .style(accent_style(p.primary, p.on_primary)),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .into()
-        };
-
-        let content = column![
-            dots,
-            container(mark).center_x(Length::Fill).padding([16.0, 0.0]),
-            text(title).size(28),
-            text(desc).size(15).color(p.on_surface_variant),
-            body,
-            text(self.status.as_str()).size(13).color(p.error),
-            horizontal_space().height(Length::Fill),
-            footer,
-        ]
-        .spacing(18)
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        container(
-            container(content)
-                .width(Length::Fixed(440.0))
-                .height(Length::Fill)
-                .padding([28.0, 0.0]),
-        )
-        .padding([24.0, 24.0])
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .center_x(Length::Fill)
-        .style(move |_: &Theme| container::Style {
-            background: Some(Background::Color(p.surface)),
-            text_color: Some(p.on_surface),
-            ..Default::default()
-        })
-        .into()
-    }
-}
-
-fn main() -> iced::Result {
-    if is_live() || already_done() {
-        return Ok(());
-    }
-    iced::application("Aurore 初期設定", App::update, App::view)
-        .theme(App::theme)
-        .subscription(App::subscription)
-        .window_size(Size::new(600.0, 640.0))
-        .run_with(|| (App::new(), Task::none()))
-}
+                text_input("経度",
